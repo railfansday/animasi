@@ -1,0 +1,81 @@
+name: Auto Scrape News, 5s Preview & 5m Animation
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      yt_video_url:
+        description: 'URL video YouTube (opsional, untuk animasi 5 menit)'
+        required: false
+        default: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+      anim_duration_sec:
+        description: 'Durasi animasi dalam detik (default 300 = 5 menit)'
+        required: false
+        default: '300'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: repo-update-lock
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies (FFmpeg, Playwright & Animation Libs)
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pip
+          pip install feedparser requests beautifulsoup4 playwright yt-dlp numpy pillow
+          playwright install chromium
+
+      - name: Run News Scraper & 5s Video Preview
+        run: |
+          if [ -f "import_v4_video.py" ]; then
+            python import_v4_video.py
+          elif [ -f "import_v4.py" ]; then
+            python import_v4.py
+          else
+            python import.py
+          fi
+
+      - name: Generate 5-Minute Reactive Animation from YouTube
+        env:
+          YT_VIDEO_URL: ${{ inputs.yt_video_url || 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }}
+          ANIM_DURATION_SEC: ${{ inputs.anim_duration_sec || '300' }}
+        run: |
+          if [ -f "yt_anim_5m.py" ]; then
+            python yt_anim_5m.py
+          else
+            echo "yt_anim_5m.py belum ada, lewati langkah animasi."
+          fi
+
+      - name: Commit & Push Updated Files
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+
+          git status
+          git add -A
+          git status
+
+          if ! git diff --staged --quiet; then
+            git commit -m "Auto update news, previews & 5m animation"
+            git pull --rebase -X ours --autostash origin main || true
+            git push origin main
+          else
+            echo "Tidak ada file baru atau perubahan untuk di-push."
+          fi
